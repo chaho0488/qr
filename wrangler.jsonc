@@ -1,0 +1,9 @@
+{
+  "name": "26qr",
+  "main": "src/index.js",
+  "compatibility_date": "2025-01-01",
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "26qr", "database_id": "ce6fc608-4dc3-4449-9def-34f25301ac33" }
+  ]
+}

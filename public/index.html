@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>세특 자료 제출 · 울산에너지고</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+<p class="eyebrow">울산에너지고</p>
+<h1>세특 자료 제출</h1>
+
+<section id="loginBox">
+<p class="note">학번과 비밀번호로 들어오면 어느 기기에서든 낸 내용을 다시 보고 고칠 수 있습니다.</p>
+<form id="loginForm" class="card" novalidate>
+<div class="row">
+<label>학번<input name="student_no" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예) 1203"></label>
+<label>비밀번호<input name="password" type="password" autocomplete="off" maxlength="20"></label>
+</div>
+<label>이름 <span class="hint">처음 들어올 때 한 번만 적으면 됩니다. 이때 넣은 비밀번호가 내 비밀번호가 됩니다(4자 이상).</span><input name="name" autocomplete="off" maxlength="20"></label>
+<button class="btn primary wide">들어가기</button>
+<p id="loginMsg" class="msg" role="status" aria-live="polite"></p>
+</form>
+</section>
+
+<section id="listBox" hidden>
+<div class="who"><b id="who"></b><button type="button" class="btn text" id="logout">나가기</button></div>
+<h2>제출할 활동</h2>
+<p class="hint" style="margin-bottom:12px">눌러서 적고, 낸 뒤에도 마감 전까지 고칠 수 있습니다.</p>
+<ul id="list" class="list"></ul>
+</section>
+
+<section id="formBox" hidden>
+<button type="button" class="btn text" id="back">← 활동 목록</button>
+<h2 id="title" style="margin-top:8px"></h2>
+<p class="hint">느낀 점보다 <b>무엇을 읽고, 무엇을 했는지</b>를 구체적으로 적어 주세요. 쓰는 동안 이 기기에 임시로 저장됩니다.</p>
+<form id="form" class="card" style="margin-top:16px" novalidate>
+<div id="qs"></div>
+<button class="btn primary wide" id="send">제출하기</button>
+<p id="formMsg" class="msg" role="status" aria-live="polite"></p>
+</form>
+</section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let me = null;      // { student_no, password, name, activities }
+let cur = null;     // 지금 쓰는 활동
+
+const post = async (path, body) => {
+  const r = await fetch(path, { method: 'POST', body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({ error: '인터넷 연결을 확인하고 다시 눌러 주세요.' }));
+  if (!r.ok) throw Object.assign(new Error(d.error), d);
+  return d;
+};
+const show = (id) => ['loginBox', 'listBox', 'formBox'].forEach((b) => ($(b).hidden = b !== id));
+const say = (el, text, ok) => { el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'err'); };
+// 한국 시간 "12/3 14:05"
+const when = (iso) => { const t = new Date(iso); return `${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
+
+// 쓰는 중인 글을 이 기기에 임시 저장 (새로고침·뒤로가기로 날아가지 않게). 저장소가 막힌 브라우저에서는 그냥 넘어간다
+const draftKey = () => `draft:${me.student_no}:${cur.id}`;
+const draft = {
+  get() { try { return JSON.parse(localStorage.getItem(draftKey())); } catch { return null; } },
+  set(v) { try { localStorage.setItem(draftKey(), JSON.stringify(v)); } catch {} },
+  clear() { try { localStorage.removeItem(draftKey()); } catch {} },
+};
+
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector('button');
+  b.disabled = true;
+  try {
+    const body = { student_no: f.student_no.value.trim(), password: f.password.value, name: f.name.value.trim() };
+    me = { ...(await post('/api/login', body)), password: body.password };
+    $('loginMsg').textContent = '';
+    renderList();
+  } catch (err) {
+    say($('loginMsg'), err.message);
+    if (err.first) f.name.focus();
+  }
+  b.disabled = false;
+});
+
+function renderList() {
+  $('who').textContent = `${me.student_no} ${me.name}`;
+  $('list').innerHTML = '';
+  if (!me.activities.length) $('list').innerHTML = '<li class="hint">지금 받는 활동이 없습니다.</li>';
+  for (const a of me.activities) {
+    const li = document.createElement('li');
+    li.innerHTML = '<button type="button" class="pick"><b></b><span class="state"></span></button>';
+    li.querySelector('b').textContent = a.title;
+    const st = li.querySelector('.state');
+    st.textContent = a.answers ? `제출함 ${when(a.updated_at)}` : '아직 안 냄';
+    st.classList.toggle('done', Boolean(a.answers));
+    li.querySelector('button').onclick = () => openForm(a);
+    $('list').append(li);
+  }
+  show('listBox');
+}
+
+function openForm(a) {
+  cur = a;
+  $('title').textContent = a.title;
+  const saved = draft.get() || a.answers || [];
+  $('qs').innerHTML = '';
+  a.questions.forEach((q, i) => {
+    // "항목 (안내)" 꼴이면 괄호 안을 작은 안내로 보여 준다
+    const m = q.match(/^(.*?)\s*\((.+)\)\s*$/);
+    const label = document.createElement('label');
+    label.innerHTML = '<span class="q"><span class="n"></span><span><span class="t"></span><span class="hint"></span></span></span><textarea maxlength="2000"></textarea><span class="count"></span>';
+    label.querySelector('.n').textContent = i + 1;
+    label.querySelector('.t').textContent = m ? m[1] : q;
+    label.querySelector('.hint').textContent = m ? m[2] : '';
+    const ta = label.querySelector('textarea');
+    // 짧게 답할 항목(진로, 책 제목)은 칸을 작게
+    if (i < 2 && /진로|책/.test(q)) ta.style.minHeight = '64px', ta.rows = 1;
+    ta.value = saved[i] || '';
+    const cnt = label.querySelector('.count');
+    const upd = () => (cnt.textContent = `${ta.value.length}자`);
+    upd();
+    ta.addEventListener('input', () => { upd(); ta.classList.remove('bad'); draft.set([...$('qs').querySelectorAll('textarea')].map((t) => t.value)); });
+    $('qs').append(label);
+  });
+  $('send').textContent = a.answers ? '고쳐서 다시 내기' : '제출하기';
+  $('formMsg').textContent = a.answers ? `${when(a.updated_at)}에 낸 내용입니다.` : '';
+  $('formMsg').className = 'msg';
+  show('formBox');
+  scrollTo(0, 0);
+}
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const tas = [...$('qs').querySelectorAll('textarea')];
+  const empty = tas.findIndex((t) => !t.value.trim());
+  if (empty >= 0) { tas[empty].classList.add('bad'); tas[empty].focus(); return say($('formMsg'), `${empty + 1}번 항목을 적어 주세요.`); }
+  $('send').disabled = true;
+  try {
+    const answers = tas.map((t) => t.value);
+    const d = await post('/api/save', { student_no: me.student_no, password: me.password, activity_id: cur.id, answers });
+    cur.answers = answers.map((v) => v.trim());
+    cur.updated_at = d.updated_at;
+    draft.clear();
+    $('send').textContent = '고쳐서 다시 내기';
+    say($('formMsg'), `제출했습니다 (${when(d.updated_at)}). 마감 전까지 다시 고칠 수 있습니다.`, true);
+  } catch (err) {
+    if (Number.isInteger(err.at)) tas[err.at].classList.add('bad'), tas[err.at].focus();
+    say($('formMsg'), err.message);
+  }
+  $('send').disabled = false;
+});
+
+$('back').onclick = renderList;
+$('logout').onclick = () => { me = cur = null; $('loginForm').reset(); show('loginBox'); };
+</script>
+</body>
+</html>
