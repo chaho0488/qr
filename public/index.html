@@ -48,6 +48,7 @@
 const $ = (id) => document.getElementById(id);
 let me = null;      // { student_no, password, name, activities }
 let cur = null;     // 지금 쓰는 활동
+const SHORT = ['희망 진로', '책 제목', '저자', '책을 읽고 한 활동'];  // 한 줄 칸으로 보일 항목 이름
 
 const post = async (path, body) => {
   const r = await fetch(path, { method: 'POST', body: JSON.stringify(body) });
@@ -115,8 +116,8 @@ function openForm(a) {
     label.querySelector('.t').textContent = m ? m[1] : q;
     label.querySelector('.hint').textContent = m ? m[2] : '';
     const ta = label.querySelector('textarea');
-    // 짧게 답할 항목(진로, 책 제목)은 칸을 작게
-    if (i < 2 && /진로|책/.test(q)) ta.style.minHeight = '64px', ta.rows = 1;
+    // 한 줄로 답하는 항목은 칸을 작게
+    if (SHORT.includes(m ? m[1] : q)) ta.style.minHeight = '52px', ta.rows = 1;
     ta.value = saved[i] || '';
     const cnt = label.querySelector('.count');
     const upd = () => (cnt.textContent = `${ta.value.length}자`);
